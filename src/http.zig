@@ -91,6 +91,11 @@ pub const RequestContext = struct {
     query: []const u8,
     is_responded: bool = false,
 
+    pub const BodyJsonOptions = struct {
+        temp_allocator: ?Allocator = null,
+        ignore_unknown_fields: bool = true,
+    };
+
     pub fn stateAs(self: *const RequestContext, comptime T: type) *T {
         return @ptrCast(@alignCast(self.state orelse @panic("http: state not set")));
     }
@@ -101,11 +106,13 @@ pub const RequestContext = struct {
         return reader.allocRemaining(allocator, limit);
     }
 
-    pub fn bodyJson(self: *RequestContext, comptime T: type, allocator: Allocator, limit: Io.Limit) !std.json.Parsed(T) {
-        const bytes = try self.body(self.arena.allocator(), limit);
+    pub fn bodyJson(self: *RequestContext, comptime T: type, allocator: Allocator, limit: Io.Limit, options: BodyJsonOptions) !std.json.Parsed(T) {
+        const buffer_allocator = options.temp_allocator orelse self.arena.allocator();
+        const bytes = try self.body(buffer_allocator, limit);
+        defer buffer_allocator.free(bytes);
         return std.json.parseFromSlice(T, allocator, bytes, .{
             .allocate = .alloc_always,
-            .ignore_unknown_fields = true,
+            .ignore_unknown_fields = options.ignore_unknown_fields,
         });
     }
 
